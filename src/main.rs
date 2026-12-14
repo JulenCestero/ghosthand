@@ -553,7 +553,11 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_title("Simulador de actividad")
-            .with_inner_size(WINDOW_SIZE),
+            .with_inner_size(WINDOW_SIZE)
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
+                    .expect("icono PNG válido"),
+            ),
         ..Default::default()
     };
     eframe::run_native(

@@ -10,3 +10,6 @@ fastrand = "2"
 global-hotkey = "0.11"
 serde = { version = "1", features = ["derive"] }
 xcap = "0.10"
+
+[build-dependencies]
+winresource = "0.1.34"
