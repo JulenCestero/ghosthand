@@ -90,14 +90,16 @@ impl App {
     }
 
     fn unregister_hotkey(&mut self) {
-        if let Some(hk) = self.hotkey.take() {
-            let _ = self.hotkeys.unregister(hk);
+        if let Some(hk) = self.hotkey.take()
+            && let Err(e) = self.hotkeys.unregister(hk)
+        {
+            self.hotkey_error = Some(format!("No se pudo liberar la hotkey anterior: {e}"));
         }
     }
 
     fn register_hotkey(&mut self) {
-        self.unregister_hotkey();
         self.hotkey_error = None;
+        self.unregister_hotkey();
         match HotKey::from_str(&self.cfg.hotkey) {
             Ok(hk) => match self.hotkeys.register(hk) {
                 Ok(()) => {
@@ -185,10 +187,10 @@ impl App {
         });
         ui.horizontal_wrapped(|ui| {
             if ui.button("Rectángulo (2 clics)").clicked() {
-                self.begin_overlay(&ui.ctx().clone(), OverlayMode::Rect, Vec::new());
+                self.begin_overlay(ui.ctx(), OverlayMode::Rect, Vec::new());
             }
             if ui.button("Polígono nuevo").clicked() {
-                self.begin_overlay(&ui.ctx().clone(), OverlayMode::Polygon, Vec::new());
+                self.begin_overlay(ui.ctx(), OverlayMode::Polygon, Vec::new());
             }
             if ui
                 .add_enabled(
@@ -197,11 +199,7 @@ impl App {
                 )
                 .clicked()
             {
-                self.begin_overlay(
-                    &ui.ctx().clone(),
-                    OverlayMode::Polygon,
-                    self.cfg.polygon.clone(),
-                );
+                self.begin_overlay(ui.ctx(), OverlayMode::Polygon, self.cfg.polygon.clone());
             }
             if ui.button("Borrar").clicked() {
                 self.cfg.polygon.clear();

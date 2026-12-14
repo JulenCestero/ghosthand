@@ -136,8 +136,10 @@ impl Worker {
     }
 
     fn set_status(&self, s: impl Into<String>) {
+        // alive() bajo el lock: Stop escribe "Detenido" con el lock y no lo pisa un estado viejo.
+        let mut status = self.status.lock().unwrap();
         if self.alive() {
-            *self.status.lock().unwrap() = s.into();
+            *status = s.into();
         }
     }
 
@@ -212,6 +214,8 @@ impl Worker {
                 next_click = Instant::now() + jitter(self.cfg.click_interval, self.cfg.click_delta);
                 continue;
             }
+            // El intervalo cuenta desde que empieza la acción, no desde que acaba la línea.
+            let kb_started = Instant::now();
             match self.cfg.kb_mode {
                 KbMode::Keys => {
                     let c = keys[fastrand::usize(..keys.len())];
@@ -229,7 +233,7 @@ impl Worker {
                 }
                 KbMode::None => {}
             }
-            next_kb = Instant::now() + jitter(kb_base, kb_delta);
+            next_kb = kb_started + jitter(kb_base, kb_delta);
         }
         Ok(())
     }
@@ -295,9 +299,8 @@ impl Worker {
             if self.cfg.typos && c.is_alphabetic() && fastrand::f64() < 0.03 {
                 let wrong = (b'a' + fastrand::u8(..26)) as char;
                 enigo.text(&wrong.to_string()).map_err(|e| e.to_string())?;
-                if !self.sleep_s(rand_range(0.15, 0.45)) {
-                    return Ok(());
-                }
+                // Sin comprobar Stop aquí: la errata se corrige siempre antes de parar.
+                std::thread::sleep(Duration::from_secs_f64(rand_range(0.15, 0.45)));
                 enigo
                     .key(Key::Backspace, Direction::Click)
                     .map_err(|e| e.to_string())?;
