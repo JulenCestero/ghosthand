@@ -1,0 +1,12 @@
+[package]
+name = "simulador-actividad"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "glow", "persistence"] }
+enigo = "0.6"
+fastrand = "2"
+global-hotkey = "0.11"
+serde = { version = "1", features = ["derive"] }
+xcap = "0.10"
