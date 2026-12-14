@@ -1,19 +1,23 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod geom;
+mod kit;
 mod sim;
+mod snapshot;
+mod theme;
+mod view;
 
 use eframe::egui::{self, Color32, Pos2, Sense, Stroke, Vec2, ViewportBuilder, ViewportCommand};
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-use sim::{Config, Engine, KbMode, LimitMode};
+use sim::{Config, Engine};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const CFG_KEY: &str = "config";
-const WINDOW_SIZE: [f32; 2] = [480.0, 760.0];
+const WINDOW_SIZE: [f32; 2] = [480.0, 880.0];
 const CAPTURE_DELAY: Duration = Duration::from_millis(400);
 
 #[derive(PartialEq, Clone, Copy)]
@@ -43,6 +47,9 @@ struct App {
     overlay: Option<Overlay>,
     pending_overlay: Option<(OverlayMode, Vec<[i32; 2]>, Instant)>,
     restore_rect: Option<egui::Rect>,
+    open: Option<view::Section>,
+    applied_theme: Option<theme::Theme>,
+    snapshot: Option<snapshot::Snapshot>,
 }
 
 impl App {
@@ -51,6 +58,7 @@ impl App {
             .storage
             .and_then(|s| eframe::get_value(s, CFG_KEY))
             .unwrap_or_default();
+        theme::install_fonts(&cc.egui_ctx);
         let shared_cfg = Arc::new(Mutex::new(cfg.clone()));
         let engine = Arc::new(Engine::new());
         let hotkey_id = Arc::new(AtomicU32::new(0));
@@ -84,8 +92,17 @@ impl App {
             overlay: None,
             pending_overlay: None,
             restore_rect: None,
+            open: None,
+            applied_theme: None,
+            snapshot: snapshot::Snapshot::from_env(),
         };
         app.register_hotkey();
+        if let Some(s) = &app.snapshot {
+            app.open = s.open;
+            if s.start {
+                app.engine.start(app.cfg.clone());
+            }
+        }
         app
     }
 
@@ -146,194 +163,6 @@ impl App {
             self.cfg.hotkey = s;
         }
         self.register_hotkey();
-    }
-
-    fn controls(&mut self, ui: &mut egui::Ui) {
-        let running = self.engine.is_running();
-        ui.horizontal(|ui| {
-            let (label, color) = if running {
-                ("Stop", Color32::from_rgb(190, 50, 50))
-            } else {
-                ("Start", Color32::from_rgb(40, 140, 70))
-            };
-            let btn =
-                egui::Button::new(egui::RichText::new(label).size(20.0).color(Color32::WHITE))
-                    .fill(color)
-                    .min_size(Vec2::new(140.0, 40.0));
-            if ui.add(btn).clicked() {
-                self.engine.toggle(self.cfg.clone());
-            }
-            ui.vertical(|ui| {
-                ui.label(format!("Hotkey: {}", self.cfg.hotkey));
-                ui.label(self.engine.status.lock().unwrap().clone());
-                if running && let Some(end) = *self.engine.ends_at.lock().unwrap() {
-                    let left = (end - chrono::Local::now()).num_seconds().max(0);
-                    ui.label(format!(
-                        "Termina a las {} (quedan {}:{:02}:{:02})",
-                        end.format("%H:%M"),
-                        left / 3600,
-                        left / 60 % 60,
-                        left % 60
-                    ));
-                }
-            });
-        });
-        if let Some(e) = &self.hotkey_error {
-            ui.colored_label(Color32::LIGHT_RED, e);
-        }
-        ui.separator();
-
-        ui.add_enabled_ui(!running, |ui| self.settings(ui));
-        if running {
-            ui.small("Para cambiar la configuración, para la simulación.");
-        }
-    }
-
-    fn settings(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Área");
-        ui.label(match self.cfg.polygon.len() {
-            0 => "Sin área definida".to_string(),
-            n => format!("{n} vértices: {}", fmt_points(&self.cfg.polygon)),
-        });
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Rectángulo (2 clics)").clicked() {
-                self.begin_overlay(ui.ctx(), OverlayMode::Rect, Vec::new());
-            }
-            if ui.button("Polígono nuevo").clicked() {
-                self.begin_overlay(ui.ctx(), OverlayMode::Polygon, Vec::new());
-            }
-            if ui
-                .add_enabled(
-                    !self.cfg.polygon.is_empty(),
-                    egui::Button::new("Añadir puntos"),
-                )
-                .clicked()
-            {
-                self.begin_overlay(ui.ctx(), OverlayMode::Polygon, self.cfg.polygon.clone());
-            }
-            if ui.button("Borrar").clicked() {
-                self.cfg.polygon.clear();
-            }
-        });
-
-        ui.separator();
-        ui.heading("Clics");
-        interval_row(
-            ui,
-            "Cada",
-            &mut self.cfg.click_interval,
-            &mut self.cfg.click_delta,
-            0.1,
-        );
-
-        ui.separator();
-        ui.heading("Teclado");
-        ui.horizontal(|ui| {
-            ui.radio_value(&mut self.cfg.kb_mode, KbMode::None, "Nada");
-            ui.radio_value(&mut self.cfg.kb_mode, KbMode::Keys, "Teclas sueltas");
-            ui.radio_value(&mut self.cfg.kb_mode, KbMode::Text, "Texto");
-        });
-        match self.cfg.kb_mode {
-            KbMode::None => {}
-            KbMode::Keys => {
-                ui.horizontal(|ui| {
-                    ui.label("Teclas posibles");
-                    ui.text_edit_singleline(&mut self.cfg.keys);
-                });
-                interval_row(
-                    ui,
-                    "Una cada",
-                    &mut self.cfg.key_interval,
-                    &mut self.cfg.key_delta,
-                    0.1,
-                );
-            }
-            KbMode::Text => {
-                ui.label("Texto (una línea cada vez; al acabar vuelve a empezar):");
-                egui::ScrollArea::vertical()
-                    .max_height(160.0)
-                    .show(ui, |ui| {
-                        ui.add(
-                            egui::TextEdit::multiline(&mut self.cfg.text)
-                                .desired_rows(7)
-                                .desired_width(f32::INFINITY),
-                        );
-                    });
-                interval_row(
-                    ui,
-                    "Una línea cada",
-                    &mut self.cfg.line_interval,
-                    &mut self.cfg.line_delta,
-                    0.2,
-                );
-                ui.horizontal(|ui| {
-                    ui.label("Velocidad");
-                    ui.add(
-                        egui::DragValue::new(&mut self.cfg.wpm)
-                            .range(5.0..=200.0)
-                            .suffix(" ppm"),
-                    );
-                    ui.checkbox(&mut self.cfg.enter_after_line, "Enter al final");
-                    ui.checkbox(&mut self.cfg.typos, "Erratas corregidas");
-                });
-            }
-        }
-
-        ui.separator();
-        ui.heading("Hotkey start/stop");
-        ui.horizontal(|ui| {
-            if self.capturing_hotkey {
-                ui.label("Pulsa la nueva combinación (Esc cancela)…");
-            } else {
-                ui.label(&self.cfg.hotkey);
-                if ui.button("Cambiar").clicked() {
-                    self.capturing_hotkey = true;
-                    self.unregister_hotkey();
-                }
-            }
-        });
-
-        ui.separator();
-        ui.heading("Duración");
-        ui.horizontal(|ui| {
-            ui.radio_value(&mut self.cfg.limit_mode, LimitMode::None, "Sin límite");
-            ui.radio_value(&mut self.cfg.limit_mode, LimitMode::Duration, "Durante");
-            ui.radio_value(&mut self.cfg.limit_mode, LimitMode::Until, "Hasta las");
-        });
-        match self.cfg.limit_mode {
-            LimitMode::None => {}
-            LimitMode::Duration => {
-                ui.horizontal(|ui| {
-                    ui.add(
-                        egui::DragValue::new(&mut self.cfg.limit_hours)
-                            .range(0..=72)
-                            .suffix(" h"),
-                    );
-                    ui.add(
-                        egui::DragValue::new(&mut self.cfg.limit_minutes)
-                            .range(0..=59)
-                            .suffix(" min"),
-                    );
-                });
-            }
-            LimitMode::Until => {
-                ui.horizontal(|ui| {
-                    let two_digits = |n: f64, _| format!("{n:02}");
-                    ui.add(
-                        egui::DragValue::new(&mut self.cfg.until_hour)
-                            .range(0..=23)
-                            .custom_formatter(two_digits),
-                    );
-                    ui.label(":");
-                    ui.add(
-                        egui::DragValue::new(&mut self.cfg.until_minute)
-                            .range(0..=59)
-                            .custom_formatter(two_digits),
-                    );
-                    ui.small("(si ya ha pasado hoy, es mañana)");
-                });
-            }
-        }
     }
 
     /// Saca la app de la pantalla para que no salga en la captura; esta se hace unos frames después.
@@ -413,6 +242,7 @@ impl App {
             }
             Some(false) => {}
             Some(true) => {
+                self.cfg.screen = ov.img_size;
                 if ov.mode == OverlayMode::Rect && ov.points.len() == 2 {
                     self.cfg.polygon = geom::rect_from_corners(ov.points[0], ov.points[1]);
                 } else if ov.points.len() >= 3 {
@@ -539,6 +369,18 @@ impl eframe::App for App {
             self.capture_hotkey(ctx);
         }
         self.poll_pending_overlay(ctx);
+        if let Some(s) = &mut self.snapshot {
+            s.tick(ctx);
+        }
+        // Capturar una hotkey nueva deja la actual sin registrar: no se permite con la simulación en marcha.
+        if self.capturing_hotkey && self.engine.is_running() {
+            self.capturing_hotkey = false;
+            self.register_hotkey();
+        }
+        if self.applied_theme != Some(self.cfg.theme) {
+            theme::apply(ctx, self.cfg.theme);
+            self.applied_theme = Some(self.cfg.theme);
+        }
         *self.shared_cfg.lock().unwrap() = self.cfg.clone();
         if self.engine.is_running() {
             ctx.request_repaint_after(Duration::from_millis(250));
@@ -548,34 +390,21 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.overlay_ui(&ctx);
-        egui::CentralPanel::default().show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| self.controls(ui));
-        });
+        let bg = theme::palette(self.cfg.theme).bg;
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(bg)
+                    .inner_margin(egui::Margin::symmetric(20, 16)),
+            )
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| self.controls(ui));
+            });
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, CFG_KEY, &self.cfg);
     }
-}
-
-/// Fila "etiqueta [intervalo] ± [delta]" en segundos.
-fn interval_row(ui: &mut egui::Ui, label: &str, base: &mut f64, delta: &mut f64, speed: f64) {
-    ui.horizontal(|ui| {
-        ui.label(label);
-        ui.add(
-            egui::DragValue::new(base)
-                .range(0.2..=3600.0)
-                .speed(speed)
-                .suffix(" s"),
-        );
-        ui.label("±");
-        ui.add(
-            egui::DragValue::new(delta)
-                .range(0.0..=3600.0)
-                .speed(speed)
-                .suffix(" s"),
-        );
-    });
 }
 
 fn key_code(key: egui::Key) -> Option<String> {
@@ -589,16 +418,6 @@ fn key_code(key: egui::Key) -> Option<String> {
         (Some('F'), Some(d)) if d.is_ascii_digit() => Some(name.to_string()),
         _ => None,
     }
-}
-
-fn fmt_points(points: &[[i32; 2]]) -> String {
-    let s: Vec<String> = points
-        .iter()
-        .take(6)
-        .map(|p| format!("({}, {})", p[0], p[1]))
-        .collect();
-    let more = if points.len() > 6 { " …" } else { "" };
-    format!("{}{more}", s.join(" "))
 }
 
 fn main() -> eframe::Result {

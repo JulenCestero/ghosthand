@@ -9,6 +9,14 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Local, NaiveTime, TimeZone};
 
 use crate::geom;
+use crate::theme::Theme;
+
+/// Inicio de la ejecución en curso y, si tiene límite, su hora de fin.
+#[derive(Clone, Copy)]
+pub struct RunWindow {
+    pub started: DateTime<Local>,
+    pub ends: Option<DateTime<Local>>,
+}
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum KbMode {
@@ -39,6 +47,9 @@ pub struct Config {
     pub limit_minutes: u32,
     pub until_hour: u32,
     pub until_minute: u32,
+    pub theme: Theme,
+    /// Tamaño en píxeles del monitor donde se dibujó el área, para la miniatura.
+    pub screen: [f32; 2],
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -99,6 +110,8 @@ impl Default for Config {
             limit_minutes: 0,
             until_hour: 18,
             until_minute: 0,
+            theme: Theme::Dark,
+            screen: [0.0, 0.0],
         }
     }
 }
@@ -113,8 +126,7 @@ pub struct Engine {
     running: Arc<AtomicBool>,
     generation: Arc<AtomicU64>,
     pub status: Arc<Mutex<String>>,
-    /// Hora de fin de la ejecución en curso, si tiene límite.
-    pub ends_at: Arc<Mutex<Option<DateTime<Local>>>>,
+    pub window: Arc<Mutex<Option<RunWindow>>>,
 }
 
 impl Engine {
@@ -123,7 +135,7 @@ impl Engine {
             running: Arc::new(AtomicBool::new(false)),
             generation: Arc::new(AtomicU64::new(0)),
             status: Arc::new(Mutex::new("Detenido".into())),
-            ends_at: Arc::new(Mutex::new(None)),
+            window: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -145,9 +157,12 @@ impl Engine {
         if self.running.swap(true, Ordering::SeqCst) {
             return;
         }
-        *self.ends_at.lock().unwrap() = limit
-            .and_then(|d| chrono::Duration::from_std(d).ok())
-            .map(|d| now + d);
+        *self.window.lock().unwrap() = Some(RunWindow {
+            started: now,
+            ends: limit
+                .and_then(|d| chrono::Duration::from_std(d).ok())
+                .map(|d| now + d),
+        });
         let my_gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let worker = Worker {
             cfg,

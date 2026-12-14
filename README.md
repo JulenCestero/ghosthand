@@ -10,6 +10,7 @@ Aplicación de escritorio para Windows que simula actividad de ratón y teclado 
   - Teclas sueltas: pulsa al azar una de las teclas de la lista.
   - Texto: escribe una línea cada cierto tiempo con un ritmo humano (pausas variables y alguna errata corregida). Al acabar el texto vuelve a la primera línea.
 - Botón Start/Stop y una hotkey global configurable (F6 por defecto) que funciona aunque la ventana esté minimizada.
+- Tema oscuro (por defecto) o claro, con un selector en la cabecera.
 - Guarda la configuración al cerrar.
 
 ## Uso
@@ -52,3 +53,10 @@ uv run tools/make_icon.py assets
 ```
 
 Para probar sin tocar tu configuración, apunta `SIMULADOR_CONFIG_FILE` a otro fichero `.ron`.
+
+Para ver la interfaz sin pantalla (por ejemplo, con la sesión bloqueada), `SIMULADOR_SNAPSHOT` guarda una captura que renderiza la propia app y sale:
+
+```powershell
+$env:SIMULADOR_SNAPSHOT = "captura.bmp;open=teclado"   # open=area|clics|teclado|duracion|hotkey; ;start (solo con cargo run, sin --release) para el estado en marcha
+cargo run --release
+```
