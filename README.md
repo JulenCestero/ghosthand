@@ -28,7 +28,8 @@ Aplicación de escritorio para Windows que simula actividad de ratón y teclado 
    En la pantalla de selección, el clic derecho o Retroceso deshace el último punto y Esc cancela.
 3. Ajusta el intervalo entre clics y su delta. Cada espera es un valor al azar entre `intervalo - delta` e `intervalo + delta`.
 4. Elige el modo de teclado. Las teclas y el texto van a la ventana que tenga el foco, que suele ser la que recibió el último clic.
-5. Pulsa Start o la hotkey. Pulsa otra vez para parar.
+5. Opcional: en Duración, elige cuánto dura (horas y minutos) o hasta qué hora. Una hora que ya pasó hoy cuenta como la de mañana.
+6. Pulsa Start o la hotkey. Pulsa otra vez para parar.
 
 ## Limitaciones
 
@@ -43,3 +44,11 @@ cargo clippy
 ```
 
 Usa eframe (renderer glow), enigo, global-hotkey y xcap.
+
+Para regenerar el icono:
+
+```powershell
+uv run tools/make_icon.py assets
+```
+
+Para probar sin tocar tu configuración, apunta `SIMULADOR_CONFIG_FILE` a otro fichero `.ron`.

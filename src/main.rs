@@ -6,14 +6,14 @@ mod sim;
 use eframe::egui::{self, Color32, Pos2, Sense, Stroke, Vec2, ViewportBuilder, ViewportCommand};
 use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-use sim::{Config, Engine, KbMode};
+use sim::{Config, Engine, KbMode, LimitMode};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const CFG_KEY: &str = "config";
-const WINDOW_SIZE: [f32; 2] = [480.0, 640.0];
+const WINDOW_SIZE: [f32; 2] = [480.0, 760.0];
 const CAPTURE_DELAY: Duration = Duration::from_millis(400);
 
 #[derive(PartialEq, Clone, Copy)]
@@ -166,6 +166,16 @@ impl App {
             ui.vertical(|ui| {
                 ui.label(format!("Hotkey: {}", self.cfg.hotkey));
                 ui.label(self.engine.status.lock().unwrap().clone());
+                if running && let Some(end) = *self.engine.ends_at.lock().unwrap() {
+                    let left = (end - chrono::Local::now()).num_seconds().max(0);
+                    ui.label(format!(
+                        "Termina a las {} (quedan {}:{:02}:{:02})",
+                        end.format("%H:%M"),
+                        left / 3600,
+                        left / 60 % 60,
+                        left % 60
+                    ));
+                }
             });
         });
         if let Some(e) = &self.hotkey_error {
@@ -282,6 +292,48 @@ impl App {
                 }
             }
         });
+
+        ui.separator();
+        ui.heading("Duración");
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut self.cfg.limit_mode, LimitMode::None, "Sin límite");
+            ui.radio_value(&mut self.cfg.limit_mode, LimitMode::Duration, "Durante");
+            ui.radio_value(&mut self.cfg.limit_mode, LimitMode::Until, "Hasta las");
+        });
+        match self.cfg.limit_mode {
+            LimitMode::None => {}
+            LimitMode::Duration => {
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut self.cfg.limit_hours)
+                            .range(0..=72)
+                            .suffix(" h"),
+                    );
+                    ui.add(
+                        egui::DragValue::new(&mut self.cfg.limit_minutes)
+                            .range(0..=59)
+                            .suffix(" min"),
+                    );
+                });
+            }
+            LimitMode::Until => {
+                ui.horizontal(|ui| {
+                    let two_digits = |n: f64, _| format!("{n:02}");
+                    ui.add(
+                        egui::DragValue::new(&mut self.cfg.until_hour)
+                            .range(0..=23)
+                            .custom_formatter(two_digits),
+                    );
+                    ui.label(":");
+                    ui.add(
+                        egui::DragValue::new(&mut self.cfg.until_minute)
+                            .range(0..=59)
+                            .custom_formatter(two_digits),
+                    );
+                    ui.small("(si ya ha pasado hoy, es mañana)");
+                });
+            }
+        }
     }
 
     /// Saca la app de la pantalla para que no salga en la captura; esta se hace unos frames después.
@@ -558,6 +610,8 @@ fn main() -> eframe::Result {
                 eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
                     .expect("icono PNG válido"),
             ),
+        // Fichero de configuración alternativo, para pruebas sin tocar el del usuario.
+        persistence_path: std::env::var_os("SIMULADOR_CONFIG_FILE").map(Into::into),
         ..Default::default()
     };
     eframe::run_native(

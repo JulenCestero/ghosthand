@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use chrono::{DateTime, Local, NaiveTime, TimeZone};
+
 use crate::geom;
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -32,6 +34,47 @@ pub struct Config {
     pub enter_after_line: bool,
     pub typos: bool,
     pub hotkey: String,
+    pub limit_mode: LimitMode,
+    pub limit_hours: u32,
+    pub limit_minutes: u32,
+    pub until_hour: u32,
+    pub until_minute: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum LimitMode {
+    None,
+    Duration,
+    Until,
+}
+
+/// Cuánto debe durar la simulación si empieza en "now". None = sin límite.
+pub fn limit_duration<Tz: TimeZone>(cfg: &Config, now: &DateTime<Tz>) -> Option<Duration> {
+    match cfg.limit_mode {
+        LimitMode::None => None,
+        LimitMode::Duration => Some(Duration::from_secs(
+            u64::from(cfg.limit_hours) * 3600 + u64::from(cfg.limit_minutes) * 60,
+        )),
+        LimitMode::Until => Some(until(now, cfg.until_hour, cfg.until_minute)),
+    }
+}
+
+/// Tiempo real hasta la próxima vez que el reloj marque h:m. Se calcula sobre fechas con zona
+/// horaria para que un cambio de hora (DST) no desplace el final una hora.
+fn until<Tz: TimeZone>(now: &DateTime<Tz>, h: u32, m: u32) -> Duration {
+    let time = NaiveTime::from_hms_opt(h, m, 0).unwrap_or(NaiveTime::MIN);
+    let mut date = now.date_naive();
+    for _ in 0..3 {
+        let target = now
+            .timezone()
+            .from_local_datetime(&date.and_time(time))
+            .earliest();
+        if let Some(t) = target.filter(|t| t > now) {
+            return (t - now.clone()).to_std().unwrap_or_default();
+        }
+        date = date.succ_opt().unwrap_or(date);
+    }
+    Duration::from_secs(24 * 3600)
 }
 
 impl Default for Config {
@@ -51,6 +94,11 @@ impl Default for Config {
             enter_after_line: true,
             typos: true,
             hotkey: "F6".into(),
+            limit_mode: LimitMode::None,
+            limit_hours: 1,
+            limit_minutes: 0,
+            until_hour: 18,
+            until_minute: 0,
         }
     }
 }
@@ -65,6 +113,8 @@ pub struct Engine {
     running: Arc<AtomicBool>,
     generation: Arc<AtomicU64>,
     pub status: Arc<Mutex<String>>,
+    /// Hora de fin de la ejecución en curso, si tiene límite.
+    pub ends_at: Arc<Mutex<Option<DateTime<Local>>>>,
 }
 
 impl Engine {
@@ -73,6 +123,7 @@ impl Engine {
             running: Arc::new(AtomicBool::new(false)),
             generation: Arc::new(AtomicU64::new(0)),
             status: Arc::new(Mutex::new("Detenido".into())),
+            ends_at: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -85,13 +136,24 @@ impl Engine {
             *self.status.lock().unwrap() = "Define un área antes de empezar".into();
             return;
         }
+        let now = Local::now();
+        let limit = limit_duration(&cfg, &now);
+        if limit == Some(Duration::ZERO) {
+            *self.status.lock().unwrap() = "La duración tiene que ser mayor que 0".into();
+            return;
+        }
         if self.running.swap(true, Ordering::SeqCst) {
             return;
         }
+        *self.ends_at.lock().unwrap() = limit
+            .and_then(|d| chrono::Duration::from_std(d).ok())
+            .map(|d| now + d);
         let my_gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let worker = Worker {
             cfg,
             my_gen,
+            limit,
+            deadline: None,
             running: self.running.clone(),
             generation: self.generation.clone(),
             status: self.status.clone(),
@@ -116,6 +178,8 @@ impl Engine {
 struct Worker {
     cfg: Config,
     my_gen: u64,
+    limit: Option<Duration>,
+    deadline: Option<Instant>,
     running: Arc<AtomicBool>,
     generation: Arc<AtomicU64>,
     status: Arc<Mutex<String>>,
@@ -132,7 +196,13 @@ fn rand_range(a: f64, b: f64) -> f64 {
 
 impl Worker {
     fn alive(&self) -> bool {
-        self.running.load(Ordering::SeqCst) && self.generation.load(Ordering::SeqCst) == self.my_gen
+        self.running.load(Ordering::SeqCst)
+            && self.generation.load(Ordering::SeqCst) == self.my_gen
+            && !self.expired()
+    }
+
+    fn expired(&self) -> bool {
+        self.deadline.is_some_and(|d| Instant::now() >= d)
     }
 
     fn set_status(&self, s: impl Into<String>) {
@@ -160,14 +230,25 @@ impl Worker {
         self.sleep(Duration::from_secs_f64(s))
     }
 
-    fn run(self) {
+    fn run(mut self) {
         let _guard = INPUT.lock().unwrap_or_else(|e| e.into_inner());
-        if let Err(e) = self.run_inner() {
-            *self.status.lock().unwrap() = format!("Error: {e}");
-            if self.generation.load(Ordering::SeqCst) == self.my_gen {
-                self.running.store(false, Ordering::SeqCst);
-            }
+        // El plazo cuenta desde que este hilo tiene el control, no desde que se pidió el Start.
+        self.deadline = self.limit.map(|d| Instant::now() + d);
+        let result = self.run_inner();
+        let mut status = self.status.lock().unwrap();
+        if self.generation.load(Ordering::SeqCst) != self.my_gen
+            || !self.running.load(Ordering::SeqCst)
+        {
+            return;
         }
+        match result {
+            Err(e) => *status = format!("Error: {e}"),
+            Ok(()) if self.expired() => {
+                *status = format!("Terminado a las {}", Local::now().format("%H:%M"))
+            }
+            Ok(()) => return,
+        }
+        self.running.store(false, Ordering::SeqCst);
     }
 
     fn run_inner(&self) -> Result<(), String> {
@@ -325,5 +406,62 @@ impl Worker {
                 .map_err(|e| e.to_string())?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::FixedOffset;
+
+    fn at(h: u32, m: u32) -> DateTime<FixedOffset> {
+        FixedOffset::east_opt(3600)
+            .unwrap()
+            .with_ymd_and_hms(2026, 12, 14, h, m, 0)
+            .unwrap()
+    }
+
+    fn until_cfg(h: u32, m: u32) -> Config {
+        Config {
+            limit_mode: LimitMode::Until,
+            until_hour: h,
+            until_minute: m,
+            ..Config::default()
+        }
+    }
+
+    #[test]
+    fn until_later_today_lasts_the_difference() {
+        assert_eq!(
+            limit_duration(&until_cfg(18, 0), &at(16, 30)),
+            Some(Duration::from_secs(90 * 60))
+        );
+    }
+
+    #[test]
+    fn until_a_time_already_past_means_tomorrow() {
+        assert_eq!(
+            limit_duration(&until_cfg(8, 0), &at(16, 0)),
+            Some(Duration::from_secs(16 * 3600))
+        );
+        assert_eq!(
+            limit_duration(&until_cfg(16, 0), &at(16, 0)),
+            Some(Duration::from_secs(24 * 3600))
+        );
+    }
+
+    #[test]
+    fn duration_adds_hours_and_minutes() {
+        let cfg = Config {
+            limit_mode: LimitMode::Duration,
+            limit_hours: 2,
+            limit_minutes: 15,
+            ..Config::default()
+        };
+        assert_eq!(
+            limit_duration(&cfg, &at(10, 0)),
+            Some(Duration::from_secs(2 * 3600 + 15 * 60))
+        );
+        assert_eq!(limit_duration(&Config::default(), &at(10, 0)), None);
     }
 }
