@@ -248,7 +248,7 @@ impl Worker {
         for _ in 0..20 {
             let target = geom::random_point(poly).ok_or("área sin puntos válidos")?;
             let to = (target.0 as f64, target.1 as f64);
-            let dist = ((to.0 - from.0).powi(2) + (to.1 - from.1).powi(2)).sqrt();
+            let dist = geom::distance(from, to);
             let duration = rand_range(0.25, 0.6) + dist / rand_range(900.0, 1600.0);
             let steps = ((duration * 100.0) as usize).max(10);
             if let Some(pts) = geom::path(poly, from, to, steps, check) {

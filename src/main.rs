@@ -208,22 +208,13 @@ impl App {
 
         ui.separator();
         ui.heading("Clics");
-        ui.horizontal(|ui| {
-            ui.label("Cada");
-            ui.add(
-                egui::DragValue::new(&mut self.cfg.click_interval)
-                    .range(0.2..=3600.0)
-                    .speed(0.1)
-                    .suffix(" s"),
-            );
-            ui.label("±");
-            ui.add(
-                egui::DragValue::new(&mut self.cfg.click_delta)
-                    .range(0.0..=3600.0)
-                    .speed(0.1)
-                    .suffix(" s"),
-            );
-        });
+        interval_row(
+            ui,
+            "Cada",
+            &mut self.cfg.click_interval,
+            &mut self.cfg.click_delta,
+            0.1,
+        );
 
         ui.separator();
         ui.heading("Teclado");
@@ -239,22 +230,13 @@ impl App {
                     ui.label("Teclas posibles");
                     ui.text_edit_singleline(&mut self.cfg.keys);
                 });
-                ui.horizontal(|ui| {
-                    ui.label("Una cada");
-                    ui.add(
-                        egui::DragValue::new(&mut self.cfg.key_interval)
-                            .range(0.2..=3600.0)
-                            .speed(0.1)
-                            .suffix(" s"),
-                    );
-                    ui.label("±");
-                    ui.add(
-                        egui::DragValue::new(&mut self.cfg.key_delta)
-                            .range(0.0..=3600.0)
-                            .speed(0.1)
-                            .suffix(" s"),
-                    );
-                });
+                interval_row(
+                    ui,
+                    "Una cada",
+                    &mut self.cfg.key_interval,
+                    &mut self.cfg.key_delta,
+                    0.1,
+                );
             }
             KbMode::Text => {
                 ui.label("Texto (una línea cada vez; al acabar vuelve a empezar):");
@@ -267,22 +249,13 @@ impl App {
                                 .desired_width(f32::INFINITY),
                         );
                     });
-                ui.horizontal(|ui| {
-                    ui.label("Una línea cada");
-                    ui.add(
-                        egui::DragValue::new(&mut self.cfg.line_interval)
-                            .range(0.2..=3600.0)
-                            .speed(0.2)
-                            .suffix(" s"),
-                    );
-                    ui.label("±");
-                    ui.add(
-                        egui::DragValue::new(&mut self.cfg.line_delta)
-                            .range(0.0..=3600.0)
-                            .speed(0.2)
-                            .suffix(" s"),
-                    );
-                });
+                interval_row(
+                    ui,
+                    "Una línea cada",
+                    &mut self.cfg.line_interval,
+                    &mut self.cfg.line_delta,
+                    0.2,
+                );
                 ui.horizontal(|ui| {
                     ui.label("Velocidad");
                     ui.add(
@@ -311,7 +284,7 @@ impl App {
         });
     }
 
-    /// Minimiza la app para que no salga en la captura; la captura se hace unos frames después.
+    /// Saca la app de la pantalla para que no salga en la captura; esta se hace unos frames después.
     fn begin_overlay(&mut self, ctx: &egui::Context, mode: OverlayMode, points: Vec<[i32; 2]>) {
         // Fuera de la pantalla en vez de minimizada: así egui sigue pintando mientras se define el área.
         self.restore_rect = ctx.input(|i| i.viewport().outer_rect);
@@ -531,6 +504,26 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, CFG_KEY, &self.cfg);
     }
+}
+
+/// Fila "etiqueta [intervalo] ± [delta]" en segundos.
+fn interval_row(ui: &mut egui::Ui, label: &str, base: &mut f64, delta: &mut f64, speed: f64) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        ui.add(
+            egui::DragValue::new(base)
+                .range(0.2..=3600.0)
+                .speed(speed)
+                .suffix(" s"),
+        );
+        ui.label("±");
+        ui.add(
+            egui::DragValue::new(delta)
+                .range(0.0..=3600.0)
+                .speed(speed)
+                .suffix(" s"),
+        );
+    });
 }
 
 fn key_code(key: egui::Key) -> Option<String> {

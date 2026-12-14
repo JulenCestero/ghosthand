@@ -5,6 +5,10 @@ pub type Pt = (f64, f64);
 /// Tolerancia en píxeles para el redondeo a enteros en los bordes.
 const EDGE_TOLERANCE: f64 = 1.0;
 
+pub fn distance(a: Pt, b: Pt) -> f64 {
+    (b.0 - a.0).hypot(b.1 - a.1)
+}
+
 pub fn contains(poly: &[[i32; 2]], p: Pt) -> bool {
     let n = poly.len();
     if n < 3 {
@@ -73,7 +77,7 @@ pub fn path(
     steps: usize,
     check: bool,
 ) -> Option<Vec<(i32, i32)>> {
-    let dist = ((to.0 - from.0).powi(2) + (to.1 - from.1).powi(2)).sqrt();
+    let dist = distance(from, to);
     for attempt in 0..40 {
         // Cada intento falla más recto: el último es una línea recta.
         let spread = (dist * 0.3).max(15.0) * (1.0 - attempt as f64 / 39.0);
