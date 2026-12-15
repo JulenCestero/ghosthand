@@ -1,4 +1,4 @@
-//! Motor de simulación: un hilo que mueve el ratón, hace clic y teclea, siempre de forma secuencial.
+//! Simulation engine: one thread that moves the mouse, clicks and types, always one action at a time.
 
 use enigo::{Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use serde::{Deserialize, Serialize};
@@ -9,9 +9,26 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Local, NaiveTime, TimeZone};
 
 use crate::geom;
+use crate::i18n::Lang;
 use crate::theme::Theme;
 
-/// Inicio de la ejecución en curso y, si tiene límite, su hora de fin.
+/// What the engine is doing. The window shows it in the selected language.
+#[derive(Clone, PartialEq)]
+pub enum Status {
+    Stopped,
+    Running,
+    NeedArea,
+    ZeroDuration,
+    Key(char),
+    Typing { line: usize, total: usize },
+    Clicked(i32, i32),
+    ClickSkipped,
+    Finished(DateTime<Local>),
+    Error(String),
+    CaptureFailed(String),
+}
+
+/// Start of the current run and, if it has a limit, its end time.
 #[derive(Clone, Copy)]
 pub struct RunWindow {
     pub started: DateTime<Local>,
@@ -48,7 +65,8 @@ pub struct Config {
     pub until_hour: u32,
     pub until_minute: u32,
     pub theme: Theme,
-    /// Tamaño en píxeles del monitor donde se dibujó el área, para la miniatura.
+    pub lang: Lang,
+    /// Size in pixels of the monitor where the area was drawn, for the thumbnail.
     pub screen: [f32; 2],
 }
 
@@ -59,7 +77,7 @@ pub enum LimitMode {
     Until,
 }
 
-/// Cuánto debe durar la simulación si empieza en "now". None = sin límite.
+/// How long the simulation lasts if it starts at `now`. None means no limit.
 pub fn limit_duration<Tz: TimeZone>(cfg: &Config, now: &DateTime<Tz>) -> Option<Duration> {
     match cfg.limit_mode {
         LimitMode::None => None,
@@ -70,8 +88,8 @@ pub fn limit_duration<Tz: TimeZone>(cfg: &Config, now: &DateTime<Tz>) -> Option<
     }
 }
 
-/// Tiempo real hasta la próxima vez que el reloj marque h:m. Se calcula sobre fechas con zona
-/// horaria para que un cambio de hora (DST) no desplace el final una hora.
+/// Real time until the clock next shows h:m. It uses time-zone-aware dates, so a daylight
+/// saving change does not move the end by one hour.
 fn until<Tz: TimeZone>(now: &DateTime<Tz>, h: u32, m: u32) -> Duration {
     let time = NaiveTime::from_hms_opt(h, m, 0).unwrap_or(NaiveTime::MIN);
     let mut date = now.date_naive();
@@ -111,13 +129,14 @@ impl Default for Config {
             until_hour: 18,
             until_minute: 0,
             theme: Theme::Dark,
+            lang: Lang::system(),
             screen: [0.0, 0.0],
         }
     }
 }
 
-/// Un solo hilo de simulación a la vez puede tocar ratón y teclado: si se reinicia rápido,
-/// el hilo nuevo espera a que el viejo suelte el control y nunca se solapan un clic y un movimiento.
+/// Only one simulation thread at a time can use the mouse and keyboard. After a quick restart the
+/// new thread waits for the old one to let go, so a click and a movement never overlap.
 static INPUT: Mutex<()> = Mutex::new(());
 
 const MIN_WAIT_S: f64 = 0.2;
@@ -125,7 +144,7 @@ const MIN_WAIT_S: f64 = 0.2;
 pub struct Engine {
     running: Arc<AtomicBool>,
     generation: Arc<AtomicU64>,
-    pub status: Arc<Mutex<String>>,
+    pub status: Arc<Mutex<Status>>,
     pub window: Arc<Mutex<Option<RunWindow>>>,
 }
 
@@ -134,7 +153,7 @@ impl Engine {
         Self {
             running: Arc::new(AtomicBool::new(false)),
             generation: Arc::new(AtomicU64::new(0)),
-            status: Arc::new(Mutex::new("Detenido".into())),
+            status: Arc::new(Mutex::new(Status::Stopped)),
             window: Arc::new(Mutex::new(None)),
         }
     }
@@ -145,13 +164,13 @@ impl Engine {
 
     pub fn start(&self, cfg: Config) {
         if cfg.polygon.len() < 3 {
-            *self.status.lock().unwrap() = "Define un área antes de empezar".into();
+            *self.status.lock().unwrap() = Status::NeedArea;
             return;
         }
         let now = Local::now();
         let limit = limit_duration(&cfg, &now);
         if limit == Some(Duration::ZERO) {
-            *self.status.lock().unwrap() = "La duración tiene que ser mayor que 0".into();
+            *self.status.lock().unwrap() = Status::ZeroDuration;
             return;
         }
         if self.running.swap(true, Ordering::SeqCst) {
@@ -178,7 +197,7 @@ impl Engine {
 
     pub fn stop(&self) {
         self.running.store(false, Ordering::SeqCst);
-        *self.status.lock().unwrap() = "Detenido".into();
+        *self.status.lock().unwrap() = Status::Stopped;
     }
 
     pub fn toggle(&self, cfg: Config) {
@@ -197,7 +216,7 @@ struct Worker {
     deadline: Option<Instant>,
     running: Arc<AtomicBool>,
     generation: Arc<AtomicU64>,
-    status: Arc<Mutex<String>>,
+    status: Arc<Mutex<Status>>,
 }
 
 fn jitter(base: f64, delta: f64) -> Duration {
@@ -220,15 +239,15 @@ impl Worker {
         self.deadline.is_some_and(|d| Instant::now() >= d)
     }
 
-    fn set_status(&self, s: impl Into<String>) {
-        // alive() bajo el lock: Stop escribe "Detenido" con el lock y no lo pisa un estado viejo.
+    fn set_status(&self, s: Status) {
+        // alive() runs under the lock: Stop writes Stopped with the lock held, so an old status cannot overwrite it.
         let mut status = self.status.lock().unwrap();
         if self.alive() {
-            *status = s.into();
+            *status = s;
         }
     }
 
-    /// Duerme en trozos cortos para que Stop responda al momento. Devuelve false si hay que parar.
+    /// Sleeps in short chunks so that Stop responds at once. Returns false if the thread must stop.
     fn sleep(&self, d: Duration) -> bool {
         let end = Instant::now() + d;
         while self.alive() {
@@ -247,7 +266,7 @@ impl Worker {
 
     fn run(mut self) {
         let _guard = INPUT.lock().unwrap_or_else(|e| e.into_inner());
-        // El plazo cuenta desde que este hilo tiene el control, no desde que se pidió el Start.
+        // The limit counts from when this thread gets control, not from when Start was pressed.
         self.deadline = self.limit.map(|d| Instant::now() + d);
         let result = self.run_inner();
         let mut status = self.status.lock().unwrap();
@@ -257,10 +276,8 @@ impl Worker {
             return;
         }
         match result {
-            Err(e) => *status = format!("Error: {e}"),
-            Ok(()) if self.expired() => {
-                *status = format!("Terminado a las {}", Local::now().format("%H:%M"))
-            }
+            Err(e) => *status = Status::Error(e),
+            Ok(()) if self.expired() => *status = Status::Finished(Local::now()),
             Ok(()) => return,
         }
         self.running.store(false, Ordering::SeqCst);
@@ -294,7 +311,7 @@ impl Worker {
         let mut line_idx = 0;
         let mut next_click = Instant::now() + Duration::from_millis(300);
         let mut next_kb = Instant::now() + jitter(kb_base, kb_delta);
-        self.set_status("En marcha");
+        self.set_status(Status::Running);
 
         while self.alive() {
             let next = if kb_active {
@@ -310,20 +327,19 @@ impl Worker {
                 next_click = Instant::now() + jitter(self.cfg.click_interval, self.cfg.click_delta);
                 continue;
             }
-            // El intervalo cuenta desde que empieza la acción, no desde que acaba la línea.
+            // The interval counts from the start of the action, not from the end of the line.
             let kb_started = Instant::now();
             match self.cfg.kb_mode {
                 KbMode::Keys => {
                     let c = keys[fastrand::usize(..keys.len())];
                     enigo.text(&c.to_string()).map_err(|e| e.to_string())?;
-                    self.set_status(format!("Tecla '{c}'"));
+                    self.set_status(Status::Key(c));
                 }
                 KbMode::Text => {
-                    self.set_status(format!(
-                        "Escribiendo línea {}/{}",
-                        line_idx + 1,
-                        lines.len()
-                    ));
+                    self.set_status(Status::Typing {
+                        line: line_idx + 1,
+                        total: lines.len(),
+                    });
                     self.type_line(&mut enigo, &lines[line_idx])?;
                     line_idx = (line_idx + 1) % lines.len();
                 }
@@ -338,11 +354,11 @@ impl Worker {
         let poly = &self.cfg.polygon;
         let (cx, cy) = enigo.location().map_err(|e| e.to_string())?;
         let from = (cx as f64, cy as f64);
-        // Si el cursor está fuera del área (al arrancar), el primer viaje no puede quedarse dentro.
+        // If the cursor starts outside the area, the first trip cannot stay inside it.
         let check = geom::contains(poly, from);
         let mut route = None;
         for _ in 0..20 {
-            let target = geom::random_point(poly).ok_or("área sin puntos válidos")?;
+            let target = geom::random_point(poly).ok_or("the area has no valid points")?;
             let to = (target.0 as f64, target.1 as f64);
             let dist = geom::distance(from, to);
             let duration = rand_range(0.25, 0.6) + dist / rand_range(900.0, 1600.0);
@@ -366,13 +382,13 @@ impl Worker {
                 .map_err(|e| e.to_string())?;
             std::thread::sleep(step);
         }
-        // El clic llega solo cuando el movimiento ha terminado: pausa de asentamiento y cursor quieto.
+        // The click comes only after the movement ends: a settle pause, and the cursor must be still.
         if !self.sleep_s(rand_range(0.15, 0.45)) {
             return Ok(());
         }
         let here = enigo.location().map_err(|e| e.to_string())?;
         if here != target {
-            self.set_status("Clic omitido: el ratón se ha movido");
+            self.set_status(Status::ClickSkipped);
             return Ok(());
         }
         enigo
@@ -382,7 +398,7 @@ impl Worker {
         enigo
             .button(Button::Left, Direction::Release)
             .map_err(|e| e.to_string())?;
-        self.set_status(format!("Clic en ({}, {})", target.0, target.1));
+        self.set_status(Status::Clicked(target.0, target.1));
         Ok(())
     }
 
@@ -395,7 +411,7 @@ impl Worker {
             if self.cfg.typos && c.is_alphabetic() && fastrand::f64() < 0.03 {
                 let wrong = (b'a' + fastrand::u8(..26)) as char;
                 enigo.text(&wrong.to_string()).map_err(|e| e.to_string())?;
-                // Sin comprobar Stop aquí: la errata se corrige siempre antes de parar.
+                // No Stop check here: the typo is always corrected before the thread stops.
                 std::thread::sleep(Duration::from_secs_f64(rand_range(0.15, 0.45)));
                 enigo
                     .key(Key::Backspace, Direction::Click)
@@ -411,7 +427,7 @@ impl Worker {
                 pause += rand_range(0.2, 0.5);
             }
             if fastrand::f64() < 0.03 {
-                pause += rand_range(0.4, 1.2); // pausa para pensar
+                pause += rand_range(0.4, 1.2); // a pause to think
             }
             self.sleep_s(pause);
         }

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod geom;
+mod i18n;
 mod kit;
 mod sim;
 mod snapshot;
@@ -63,7 +64,7 @@ impl App {
         let engine = Arc::new(Engine::new());
         let hotkey_id = Arc::new(AtomicU32::new(0));
 
-        // El handler corre en el bucle de mensajes de la ventana: funciona aunque esté minimizada.
+        // The handler runs in the message loop of the window, so it works even when the window is minimized.
         {
             let (engine, shared_cfg, hotkey_id, ctx) = (
                 engine.clone(),
@@ -84,7 +85,7 @@ impl App {
             cfg,
             shared_cfg,
             engine,
-            hotkeys: GlobalHotKeyManager::new().expect("no se pudo iniciar el gestor de hotkeys"),
+            hotkeys: GlobalHotKeyManager::new().expect("could not start the hotkey manager"),
             hotkey: None,
             hotkey_id,
             hotkey_error: None,
@@ -110,7 +111,10 @@ impl App {
         if let Some(hk) = self.hotkey.take()
             && let Err(e) = self.hotkeys.unregister(hk)
         {
-            self.hotkey_error = Some(format!("No se pudo liberar la hotkey anterior: {e}"));
+            self.hotkey_error = Some(match self.cfg.lang {
+                i18n::Lang::En => format!("Could not release the previous hotkey: {e}"),
+                i18n::Lang::Es => format!("No se pudo liberar la hotkey anterior: {e}"),
+            });
         }
     }
 
@@ -124,11 +128,18 @@ impl App {
                     self.hotkey = Some(hk);
                 }
                 Err(e) => {
-                    self.hotkey_error =
-                        Some(format!("No se pudo registrar {}: {e}", self.cfg.hotkey))
+                    self.hotkey_error = Some(match self.cfg.lang {
+                        i18n::Lang::En => format!("Could not register {}: {e}", self.cfg.hotkey),
+                        i18n::Lang::Es => format!("No se pudo registrar {}: {e}", self.cfg.hotkey),
+                    })
                 }
             },
-            Err(e) => self.hotkey_error = Some(format!("Hotkey inválida {}: {e}", self.cfg.hotkey)),
+            Err(e) => {
+                self.hotkey_error = Some(match self.cfg.lang {
+                    i18n::Lang::En => format!("Invalid hotkey {}: {e}", self.cfg.hotkey),
+                    i18n::Lang::Es => format!("Hotkey inválida {}: {e}", self.cfg.hotkey),
+                })
+            }
         }
     }
 
@@ -165,9 +176,9 @@ impl App {
         self.register_hotkey();
     }
 
-    /// Saca la app de la pantalla para que no salga en la captura; esta se hace unos frames después.
+    /// Moves the app off the screen so that it is not in the capture, which happens a few frames later.
     fn begin_overlay(&mut self, ctx: &egui::Context, mode: OverlayMode, points: Vec<[i32; 2]>) {
-        // Fuera de la pantalla en vez de minimizada: así egui sigue pintando mientras se define el área.
+        // Off the screen instead of minimized, so egui keeps painting while the user defines the area.
         self.restore_rect = ctx.input(|i| i.viewport().outer_rect);
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(Pos2::new(
             -30000.0, -30000.0,
@@ -182,7 +193,7 @@ impl App {
         ctx.send_viewport_cmd(ViewportCommand::Focus);
     }
 
-    /// Con la app ya fuera de la pantalla, captura el monitor y convierte la ventana en el overlay.
+    /// With the app off the screen, captures the monitor and turns the window into the overlay.
     fn poll_pending_overlay(&mut self, ctx: &egui::Context) {
         let Some((_, _, since)) = &self.pending_overlay else {
             return;
@@ -204,8 +215,7 @@ impl App {
                 });
             }
             Err(e) => {
-                *self.engine.status.lock().unwrap() =
-                    format!("No se pudo capturar la pantalla: {e}");
+                *self.engine.status.lock().unwrap() = sim::Status::CaptureFailed(e.to_string());
                 self.finish_overlay(ctx);
             }
         }
@@ -219,7 +229,7 @@ impl App {
         let ppp = ctx.pixels_per_point();
         let id = egui::ViewportId::from_hash_of("overlay");
         let builder = ViewportBuilder::default()
-            .with_title("Definir área")
+            .with_title(self.cfg.lang.pick("Define area", "Definir área"))
             .with_decorations(false)
             .with_position(Pos2::new(
                 ov.origin[0] as f32 / ppp,
@@ -228,8 +238,9 @@ impl App {
             .with_inner_size(Vec2::new(ov.img_size[0] / ppp, ov.img_size[1] / ppp))
             .with_always_on_top()
             .with_taskbar(false);
+        let lang = self.cfg.lang;
         let done =
-            ctx.show_viewport_immediate(id, builder, |ui, _| Self::draw_overlay(ui, &mut ov));
+            ctx.show_viewport_immediate(id, builder, |ui, _| Self::draw_overlay(ui, &mut ov, lang));
         if !ov.focused {
             ctx.send_viewport_cmd_to(id, ViewportCommand::Focus);
             ov.focused = true;
@@ -253,13 +264,13 @@ impl App {
         self.finish_overlay(ctx);
     }
 
-    /// Devuelve Some(true) al aceptar, Some(false) al cancelar.
-    fn draw_overlay(ui: &mut egui::Ui, ov: &mut Overlay) -> Option<bool> {
+    /// Returns Some(true) on accept and Some(false) on cancel.
+    fn draw_overlay(ui: &mut egui::Ui, ov: &mut Overlay, l: i18n::Lang) -> Option<bool> {
         let ctx = ui.ctx().clone();
         let mut done: Option<bool> = None;
         let rect = ui.max_rect();
         let (img, origin) = (ov.img_size, ov.origin);
-        // La captura ocupa toda la ventana: posición en ventana -> píxel físico, sin depender del DPI.
+        // The capture fills the whole window: window position -> physical pixel, independent of DPI.
         let to_phys = |p: Pos2| {
             let x = (p.x - rect.min.x) / rect.width() * img[0];
             let y = (p.y - rect.min.y) / rect.height() * img[1];
@@ -318,14 +329,16 @@ impl App {
             painter.circle_filled(to_local(*p), 5.0, green);
         }
         let help = match ov.mode {
-            OverlayMode::Rect => {
-                "Clic en dos esquinas opuestas · Clic derecho: deshacer · Esc: cancelar"
-            }
-            OverlayMode::Polygon => {
-                "Clic: añadir vértice · Clic derecho / Retroceso: deshacer · Enter: aceptar · Esc: cancelar"
-            }
+            OverlayMode::Rect => l.pick(
+                "Click two opposite corners · Right click: undo · Esc: cancel",
+                "Clic en dos esquinas opuestas · Clic derecho: deshacer · Esc: cancelar",
+            ),
+            OverlayMode::Polygon => l.pick(
+                "Click: add a vertex · Right click / Backspace: undo · Enter: accept · Esc: cancel",
+                "Clic: añadir vértice · Clic derecho / Retroceso: deshacer · Enter: aceptar · Esc: cancelar",
+            ),
         };
-        let text = format!("{help}\n{} puntos", ov.points.len());
+        let text = format!("{help}\n{} {}", ov.points.len(), l.pick("points", "puntos"));
         let galley = painter.layout(
             text,
             egui::FontId::proportional(20.0),
@@ -343,7 +356,7 @@ impl App {
     }
 }
 
-/// Área definible solo en el monitor principal: enigo mueve el ratón en coordenadas de ese monitor.
+/// The area can only be on the primary monitor: enigo moves the mouse in the coordinates of that monitor.
 fn capture_primary(
     ctx: &egui::Context,
 ) -> Result<(egui::TextureHandle, [f32; 2], [i32; 2]), String> {
@@ -351,7 +364,7 @@ fn capture_primary(
     let m = monitors
         .into_iter()
         .find(|m| m.is_primary().unwrap_or(false))
-        .ok_or("no hay monitor principal")?;
+        .ok_or("no primary monitor")?;
     let origin = [
         m.x().map_err(|e| e.to_string())?,
         m.y().map_err(|e| e.to_string())?,
@@ -359,7 +372,7 @@ fn capture_primary(
     let img = m.capture_image().map_err(|e| e.to_string())?;
     let size = [img.width() as usize, img.height() as usize];
     let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
-    let tex = ctx.load_texture("captura", color, egui::TextureOptions::LINEAR);
+    let tex = ctx.load_texture("capture", color, egui::TextureOptions::LINEAR);
     Ok((tex, [size[0] as f32, size[1] as f32], origin))
 }
 
@@ -372,7 +385,7 @@ impl eframe::App for App {
         if let Some(s) = &mut self.snapshot {
             s.tick(ctx);
         }
-        // Capturar una hotkey nueva deja la actual sin registrar: no se permite con la simulación en marcha.
+        // Capturing a new hotkey leaves the current one unregistered, so it is not allowed while the simulation runs.
         if self.capturing_hotkey && self.engine.is_running() {
             self.capturing_hotkey = false;
             self.register_hotkey();
@@ -420,22 +433,38 @@ fn key_code(key: egui::Key) -> Option<String> {
     }
 }
 
+const APP_ID: &str = "ghosthand";
+
+/// Copies the settings saved under the old app name (simulador-actividad), once.
+fn migrate_old_config() {
+    let (Some(new), Some(old)) = (
+        eframe::storage_dir(APP_ID),
+        eframe::storage_dir("simulador-actividad"),
+    ) else {
+        return;
+    };
+    let (new, old) = (new.join("app.ron"), old.join("app.ron"));
+    if !new.exists() && old.exists() {
+        let _ = std::fs::create_dir_all(new.parent().unwrap_or(&new))
+            .and_then(|()| std::fs::copy(&old, &new));
+    }
+}
+
 fn main() -> eframe::Result {
+    if std::env::var_os("GHOSTHAND_CONFIG_FILE").is_none() {
+        migrate_old_config();
+    }
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
-            .with_title("Simulador de actividad")
+            .with_title("Ghosthand")
             .with_inner_size(WINDOW_SIZE)
             .with_icon(
                 eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
-                    .expect("icono PNG válido"),
+                    .expect("valid PNG icon"),
             ),
-        // Fichero de configuración alternativo, para pruebas sin tocar el del usuario.
-        persistence_path: std::env::var_os("SIMULADOR_CONFIG_FILE").map(Into::into),
+        // Another configuration file, for tests that must not touch the user's file.
+        persistence_path: std::env::var_os("GHOSTHAND_CONFIG_FILE").map(Into::into),
         ..Default::default()
     };
-    eframe::run_native(
-        "simulador-actividad",
-        options,
-        Box::new(|cc| Ok(Box::new(App::new(cc)))),
-    )
+    eframe::run_native(APP_ID, options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }

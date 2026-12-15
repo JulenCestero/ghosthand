@@ -1,4 +1,4 @@
-//! Tema visual de la app: paletas oscura y clara, fuente Inter y estilo de egui.
+//! Visual theme: dark and light palettes, the Inter font and the egui style.
 
 use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle,
@@ -88,7 +88,7 @@ pub fn install_fonts(ctx: &egui::Context) {
         "inter-sb".into(),
         inter(include_bytes!("../assets/fonts/inter-600.ttf")),
     );
-    // Las fuentes por defecto de egui quedan detrás para símbolos que Inter latin no trae (∞).
+    // The default egui fonts stay behind Inter for symbols that the Inter latin subset does not have (∞).
     let fallback = fonts.families[&FontFamily::Proportional].clone();
     fonts
         .families

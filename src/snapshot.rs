@@ -1,7 +1,7 @@
-//! Solo para pruebas: guarda una captura de la ventana renderizada por la propia app y sale.
-//! No depende de la pantalla (sirve con la sesión bloqueada).
+//! For tests only: saves an image of the window as the app renders it, then exits.
+//! It does not need the screen, so it works while the Windows session is locked.
 //!
-//! SIMULADOR_SNAPSHOT="ruta.bmp[;open=area|clics|teclado|duracion|hotkey][;start]" (start, solo en debug)
+//! GHOSTHAND_SNAPSHOT="path.bmp[;open=area|clicks|keyboard|duration|hotkey][;start]" (start only in debug builds)
 
 use eframe::egui::{self, Color32};
 use std::io::Write;
@@ -19,7 +19,7 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn from_env() -> Option<Self> {
-        let spec = std::env::var("SIMULADOR_SNAPSHOT").ok()?;
+        let spec = std::env::var("GHOSTHAND_SNAPSHOT").ok()?;
         let mut parts = spec.split(';');
         let mut snap = Snapshot {
             path: parts.next()?.to_string(),
@@ -29,12 +29,12 @@ impl Snapshot {
         };
         for part in parts {
             match part {
-                // Arrancar mueve el ratón de verdad: solo en compilación de depuración.
+                // Start moves the real mouse, so it is allowed only in debug builds.
                 "start" if cfg!(debug_assertions) => snap.start = true,
                 "open=area" => snap.open = Some(Section::Area),
-                "open=clics" => snap.open = Some(Section::Clicks),
-                "open=teclado" => snap.open = Some(Section::Keyboard),
-                "open=duracion" => snap.open = Some(Section::Limit),
+                "open=clicks" => snap.open = Some(Section::Clicks),
+                "open=keyboard" => snap.open = Some(Section::Keyboard),
+                "open=duration" => snap.open = Some(Section::Limit),
                 "open=hotkey" => snap.open = Some(Section::Hotkey),
                 _ => {}
             }

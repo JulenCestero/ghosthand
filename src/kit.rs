@@ -1,4 +1,4 @@
-//! Piezas visuales propias: degradados, anillo de progreso, control segmentado, interruptor y chips.
+//! Custom widgets: gradients, progress ring, segmented control, toggle switch and chips.
 
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Mesh, Pos2, Rect, Response, Sense, Shape, Stroke,
@@ -12,7 +12,7 @@ pub fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
     a.lerp_to_gamma(b, t.clamp(0.0, 1.0))
 }
 
-/// Rectángulo redondeado con degradado diagonal (de arriba-izquierda a abajo-derecha).
+/// Rounded rectangle with a diagonal gradient (from top left to bottom right).
 pub fn gradient_rect(rect: Rect, radius: f32, a: Color32, b: Color32) -> Shape {
     const STEPS: usize = 6;
     let r = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
@@ -42,7 +42,7 @@ pub fn gradient_rect(rect: Rect, radius: f32, a: Color32, b: Color32) -> Shape {
     Shape::mesh(mesh)
 }
 
-/// Anillo: pista completa y arco de "frac" (0..1) desde "start" (radianes, 0 = arriba), de turquesa a índigo.
+/// Ring: the full track, and an arc of `frac` (0..1) from `start` (radians, 0 = top), from teal to indigo.
 pub fn ring(
     painter: &egui::Painter,
     center: Pos2,
@@ -71,7 +71,7 @@ pub fn ring(
     painter.circle_filled(at(1.0), width / 2.0, lerp(theme::TEAL, theme::INDIGO, 1.0));
 }
 
-/// Control segmentado para opciones excluyentes. Devuelve true si cambió.
+/// Segmented control for exclusive options. Returns true when the value changed.
 pub fn segmented<T: PartialEq + Copy>(
     ui: &mut egui::Ui,
     value: &mut T,
@@ -133,7 +133,7 @@ pub enum Fill {
     Solid(Color32),
 }
 
-/// Botón grande pintado a mano (Start/Stop).
+/// Large custom-painted button (Start/Stop).
 pub fn big_button(ui: &mut egui::Ui, size: Vec2, label: &str, fill: Fill) -> Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let hover = if resp.hovered() { 1.08 } else { 1.0 };

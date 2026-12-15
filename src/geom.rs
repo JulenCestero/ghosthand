@@ -1,8 +1,8 @@
-//! Geometría del área: polígono, puntos aleatorios dentro y trayectorias curvas que no se salen.
+//! Area geometry: polygon tests, random points inside it, and curved paths that stay inside.
 
 pub type Pt = (f64, f64);
 
-/// Tolerancia en píxeles para el redondeo a enteros en los bordes.
+/// Tolerance in pixels for rounding to integers at the edges.
 const EDGE_TOLERANCE: f64 = 1.0;
 
 pub fn distance(a: Pt, b: Pt) -> f64 {
@@ -68,8 +68,8 @@ pub fn random_point(poly: &[[i32; 2]]) -> Option<(i32, i32)> {
     })
 }
 
-/// Pasos de una trayectoria de from a to. Con check, todos los pasos quedan dentro del polígono
-/// (también en polígonos cóncavos); si no hay curva válida, devuelve None.
+/// Steps of a path from `from` to `to`. With `check`, every step stays inside the polygon
+/// (concave polygons too). Returns None if no valid curve exists.
 pub fn path(
     poly: &[[i32; 2]],
     from: Pt,
@@ -79,7 +79,7 @@ pub fn path(
 ) -> Option<Vec<(i32, i32)>> {
     let dist = distance(from, to);
     for attempt in 0..40 {
-        // Cada intento falla más recto: el último es una línea recta.
+        // Each attempt is straighter than the one before. The last one is a straight line.
         let spread = (dist * 0.3).max(15.0) * (1.0 - attempt as f64 / 39.0);
         let ctrl = |t: f64| {
             (
@@ -92,7 +92,7 @@ pub fn path(
         let mut ok = true;
         for i in 1..=steps {
             let u = i as f64 / steps as f64;
-            let t = u * u * (3.0 - 2.0 * u); // acelera y frena como una mano
+            let t = u * u * (3.0 - 2.0 * u); // speeds up and slows down like a hand
             let (a, b, c, d) = (
                 (1.0 - t).powi(3),
                 3.0 * (1.0 - t).powi(2) * t,
