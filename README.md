@@ -90,7 +90,7 @@ Ghosthand runs on Windows 10 and 11.
 
 ### Build with Cargo
 
-If you have [Rust](https://rustup.rs) 1.88 or later, run:
+If you have [Rust](https://rustup.rs) 1.95 or later, run:
 
 ```powershell
 cargo install --git https://github.com/JulenCestero/ghosthand --locked

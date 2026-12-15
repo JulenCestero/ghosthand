@@ -2,7 +2,7 @@
 name = "ghosthand"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.95"
 description = "Human-like mouse and keyboard activity simulator for testing bot detection"
 license = "MIT"
 repository = "https://github.com/JulenCestero/ghosthand"
