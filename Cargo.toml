@@ -3,11 +3,11 @@ name = "ghosthand"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
-description = "Human-like mouse and keyboard activity simulator for testing bot detection"
+description = "Simulates human mouse and keyboard activity on your computer"
 license = "MIT"
 repository = "https://github.com/JulenCestero/ghosthand"
 readme = "README.md"
-keywords = ["automation", "mouse", "keyboard", "bot-detection", "egui"]
+keywords = ["automation", "mouse", "keyboard", "activity", "egui"]
 categories = ["gui", "development-tools::testing"]
 
 [dependencies]

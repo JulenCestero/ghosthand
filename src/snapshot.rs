@@ -1,5 +1,5 @@
 //! For tests only: saves an image of the window as the app renders it, then exits.
-//! It does not need the screen, so it works while the Windows session is locked.
+//! It does not need the screen, so it works while the session is locked.
 //!
 //! GHOSTHAND_SNAPSHOT="path.bmp[;open=area|clicks|keyboard|duration|hotkey][;start]" (start only in debug builds)
 

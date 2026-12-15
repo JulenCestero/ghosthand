@@ -4,11 +4,13 @@
 
 # Ghosthand
 
-Human-like mouse and keyboard activity for testing bot detection.
+Simulates human mouse and keyboard activity on your computer.
 
 [![CI](https://github.com/JulenCestero/ghosthand/actions/workflows/ci.yml/badge.svg)](https://github.com/JulenCestero/ghosthand/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/JulenCestero/ghosthand?color=6366F1)](https://github.com/JulenCestero/ghosthand/releases)
-[![Platform](https://img.shields.io/badge/platform-Windows-0078D4?logo=windows&logoColor=white)](#install)
+[![Windows](https://img.shields.io/badge/Windows-supported-0078D4?logo=windows&logoColor=white)](#install)
+[![macOS](https://img.shields.io/badge/macOS-experimental-555555?logo=apple&logoColor=white)](#install)
+[![Linux](https://img.shields.io/badge/Linux_X11-experimental-E95420?logo=linux&logoColor=white)](#install)
 [![Rust](https://img.shields.io/badge/rust-2024_edition-DEA584?logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-14B8A6)](LICENSE)
 
@@ -16,7 +18,7 @@ Human-like mouse and keyboard activity for testing bot detection.
 
 </div>
 
-Ghosthand is a small desktop app that moves the mouse, clicks and types the way a person does. You draw the area where it can act, set the timing, and press Start. It is a test tool for people who build or study systems that tell human activity apart from automated input: browser bot detection, anti-cheat, analytics filters and similar research.
+Ghosthand is a small desktop app that simulates a person at the computer. It moves the mouse along natural curves, clicks, and types text with a human rhythm. You draw the area where it can act, set the timing, and press Start.
 
 ## Features
 
@@ -58,7 +60,7 @@ The app starts in the language of your system and you can switch it in the heade
 </td>
 <td valign="top">
 <img src="assets/icon.png" width="20" align="left">&nbsp;<b>Small and native</b><br>
-One executable written in Rust with egui. No runtime, no installer, no network access.
+One executable written in Rust with egui, for Windows, macOS and Linux. No runtime, no installer, no network access.
 </td>
 </tr>
 </table>
@@ -81,22 +83,52 @@ Only one simulation thread can use the mouse and keyboard at a time, so a click 
 
 ## Install
 
-Ghosthand runs on Windows 10 and 11.
+| Platform | Status | Download |
+| --- | --- | --- |
+| Windows 10 and 11 | Supported | [ghosthand-windows-x86_64.exe](https://github.com/JulenCestero/ghosthand/releases/latest/download/ghosthand-windows-x86_64.exe) |
+| macOS 13 or later (Apple silicon) | Experimental | [ghosthand-macos-arm64.tar.gz](https://github.com/JulenCestero/ghosthand/releases/latest/download/ghosthand-macos-arm64.tar.gz) |
+| Linux with an X11 session | Experimental | [ghosthand-linux-x86_64.tar.gz](https://github.com/JulenCestero/ghosthand/releases/latest/download/ghosthand-linux-x86_64.tar.gz) |
 
-### Download
+Experimental means that the macOS and Linux builds compile and pass the tests in CI, but nobody has tried them on real hardware yet. Reports in the issues are welcome.
 
-1. Download `ghosthand.exe` from the [latest release](https://github.com/JulenCestero/ghosthand/releases/latest).
-2. Run it. If Windows SmartScreen shows a warning, select More info, then Run anyway. The executable is not code-signed.
+### Windows
+
+Download the executable and run it. If Windows SmartScreen shows a warning, select More info, then Run anyway. The executable is not code-signed.
+
+### macOS
+
+1. Extract the archive and remove the download quarantine:
+
+   ```bash
+   tar -xzf ghosthand-macos-arm64.tar.gz
+   xattr -d com.apple.quarantine ghosthand
+   ./ghosthand
+   ```
+
+2. In System Settings, open Privacy & Security. Give Accessibility (to move the mouse and type) and Screen Recording (to draw the area) to the app that starts Ghosthand, for example Terminal.
+
+### Linux
+
+Ghosthand needs an X11 session. Wayland does not let apps move the mouse or place windows, so it does not work there yet.
+
+```bash
+tar -xzf ghosthand-linux-x86_64.tar.gz
+./ghosthand
+```
 
 ### Build with Cargo
 
 If you have [Rust](https://rustup.rs) 1.95 or later, run:
 
-```powershell
+```bash
 cargo install --git https://github.com/JulenCestero/ghosthand --locked
 ```
 
-Cargo puts `ghosthand.exe` in `%USERPROFILE%\.cargo\bin`.
+On Linux, install the system libraries first (Debian and Ubuntu names):
+
+```bash
+sudo apt-get install -y libxcb1-dev libxkbcommon-dev libxdo-dev libpipewire-0.3-dev libclang-dev libgbm-dev libegl1-mesa-dev libwayland-dev
+```
 
 ## Quick start
 
@@ -114,7 +146,13 @@ On the area screen, right click or Backspace removes the last point, and Esc can
 
 ## Configuration
 
-Ghosthand saves its settings when you close it, in `%APPDATA%\ghosthand\data\app.ron`. All settings are in the window. There are no command-line options.
+Ghosthand saves its settings in `app.ron` when you close it. All settings are in the window. There are no command-line options.
+
+| Platform | Settings folder |
+| --- | --- |
+| Windows | `%APPDATA%\ghosthand\data` |
+| macOS | `~/Library/Application Support/ghosthand` |
+| Linux | `~/.local/share/ghosthand` |
 
 | Setting | Default | Notes |
 | --- | --- | --- |
@@ -130,7 +168,7 @@ The area must be on the primary monitor.
 
 ## Build from source
 
-```powershell
+```bash
 git clone https://github.com/JulenCestero/ghosthand
 cd ghosthand
 cargo run --release
@@ -159,11 +197,7 @@ Two environment variables help to test the app without touching your settings or
 | Variable | Effect |
 | --- | --- |
 | `GHOSTHAND_CONFIG_FILE` | Path of another settings file (`.ron`) to use instead of the default one. |
-| `GHOSTHAND_SNAPSHOT` | `path.bmp[;open=area\|clicks\|keyboard\|duration\|hotkey][;start]`. The app renders itself to a BMP file and exits. It works while the Windows session is locked. `start` works only in debug builds. |
-
-## Responsible use
-
-Ghosthand is for testing systems that you own or that you have permission to test, and for research and teaching. Do not use it to break the terms of a service, to fake presence at work or in an exam, or to get around anti-cheat or anti-fraud controls in production. You are responsible for how you use it.
+| `GHOSTHAND_SNAPSHOT` | `path.bmp[;open=area\|clicks\|keyboard\|duration\|hotkey][;start]`. The app renders itself to a BMP file and exits. It does not need the screen, so it works while the session is locked. `start` works only in debug builds. |
 
 ## Contributing
 

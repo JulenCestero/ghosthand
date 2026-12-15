@@ -4,11 +4,11 @@ Thank you for your interest in Ghosthand. This guide explains how to report a pr
 
 ## Report a bug
 
-Open an issue with the Bug report template. Include your Windows version, the Ghosthand version, the steps that cause the problem, and what you expected.
+Open an issue with the Bug report template. Include your operating system, the Ghosthand version, the steps that cause the problem, and what you expected.
 
 ## Suggest a feature
 
-Open an issue with the Feature request template. Describe the test case that the feature helps with.
+Open an issue with the Feature request template. Describe what you want Ghosthand to do.
 
 ## Send a pull request
 

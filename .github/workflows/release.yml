@@ -8,16 +8,33 @@ permissions:
   contents: write
 
 jobs:
-  release:
-    runs-on: windows-latest
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            asset: ghosthand-windows-x86_64.exe
+          - os: macos-latest
+            asset: ghosthand-macos-arm64.tar.gz
+          - os: ubuntu-latest
+            asset: ghosthand-linux-x86_64.tar.gz
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxcb1-dev libxkbcommon-dev libxdo-dev libpipewire-0.3-dev libclang-dev libgbm-dev libegl1-mesa-dev libwayland-dev
       - run: cargo build --release --locked
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: cp target/release/ghosthand.exe "${{ matrix.asset }}"
+      - if: runner.os != 'Windows'
+        run: tar -czf "${{ matrix.asset }}" -C target/release ghosthand
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          files: target/release/ghosthand.exe
+          files: ${{ matrix.asset }}
           generate_release_notes: true

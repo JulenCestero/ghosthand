@@ -268,6 +268,8 @@ impl Worker {
         let _guard = INPUT.lock().unwrap_or_else(|e| e.into_inner());
         // The limit counts from when this thread gets control, not from when Start was pressed.
         self.deadline = self.limit.map(|d| Instant::now() + d);
+        #[cfg(target_os = "macos")]
+        self.area_in_display_points();
         let result = self.run_inner();
         let mut status = self.status.lock().unwrap();
         if self.generation.load(Ordering::SeqCst) != self.my_gen
@@ -281,6 +283,25 @@ impl Worker {
             Ok(()) => return,
         }
         self.running.store(false, Ordering::SeqCst);
+    }
+
+    /// macOS moves the mouse in points, but the area is stored in screen pixels (twice as many on
+    /// Retina displays). Converts the area to points with the ratio of the two sizes.
+    #[cfg(target_os = "macos")]
+    fn area_in_display_points(&mut self) {
+        let Ok(enigo) = Enigo::new(&Settings::default()) else {
+            return;
+        };
+        let Ok((width, _)) = enigo.main_display() else {
+            return;
+        };
+        if self.cfg.screen[0] <= 0.0 || width <= 0 {
+            return;
+        }
+        let k = f64::from(width) / f64::from(self.cfg.screen[0]);
+        for p in &mut self.cfg.polygon {
+            *p = p.map(|v| (f64::from(v) * k).round() as i32);
+        }
     }
 
     fn run_inner(&self) -> Result<(), String> {

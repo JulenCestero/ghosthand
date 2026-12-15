@@ -12,8 +12,8 @@ body:
   - type: input
     id: windows
     attributes:
-      label: Windows version
-      placeholder: Windows 11 24H2
+      label: Operating system
+      placeholder: Windows 11 24H2, macOS 15, Ubuntu 24.04 (X11)
     validations:
       required: true
   - type: textarea

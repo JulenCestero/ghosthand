@@ -6,7 +6,7 @@ body:
     id: problem
     attributes:
       label: Use case
-      description: What do you want to test, and what does Ghosthand not do today?
+      description: What do you want Ghosthand to do that it does not do today?
     validations:
       required: true
   - type: textarea

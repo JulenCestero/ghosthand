@@ -11,7 +11,7 @@ pub enum Lang {
 }
 
 impl Lang {
-    /// Spanish when the Windows display language is Spanish, English otherwise.
+    /// Spanish when the system display language is Spanish, English otherwise.
     pub fn system() -> Self {
         match sys_locale::get_locale() {
             Some(l) if l.to_ascii_lowercase().starts_with("es") => Lang::Es,
