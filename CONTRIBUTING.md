@@ -18,8 +18,8 @@ Open an issue with the Feature request template. Describe the test case that the
 
    ```powershell
    cargo fmt --check
-   cargo clippy --all-targets -- -D warnings
-   cargo test
+   cargo clippy --all-targets --locked -- -D warnings
+   cargo test --locked
    ```
 
 4. If you change the window, attach a screenshot. `GHOSTHAND_SNAPSHOT` in the README makes one without a manual capture.

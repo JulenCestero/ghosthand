@@ -444,9 +444,17 @@ fn migrate_old_config() {
         return;
     };
     let (new, old) = (new.join("app.ron"), old.join("app.ron"));
-    if !new.exists() && old.exists() {
-        let _ = std::fs::create_dir_all(new.parent().unwrap_or(&new))
-            .and_then(|()| std::fs::copy(&old, &new));
+    if new.exists() || !old.exists() {
+        return;
+    }
+    // Copy to a temporary file first, so a failed copy never leaves a half-written app.ron.
+    let tmp = new.with_extension("ron.tmp");
+    let copied = std::fs::create_dir_all(new.parent().unwrap_or(&new))
+        .and_then(|()| std::fs::copy(&old, &tmp))
+        .and_then(|_| std::fs::rename(&tmp, &new));
+    if let Err(e) = copied {
+        let _ = std::fs::remove_file(&tmp);
+        eprintln!("could not copy the old settings: {e}");
     }
 }
 

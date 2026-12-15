@@ -5,7 +5,7 @@ body:
   - type: textarea
     id: problem
     attributes:
-      label: Test case
+      label: Use case
       description: What do you want to test, and what does Ghosthand not do today?
     validations:
       required: true
